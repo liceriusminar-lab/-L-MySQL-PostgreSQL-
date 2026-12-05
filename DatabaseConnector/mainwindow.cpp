@@ -11,8 +11,7 @@ const QString kMySql      = QStringLiteral("MySQL");
 QString driverHelp(const QString &driver)
 {
     QString text = QStringLiteral(
-                       "Драйвер Qt «%1» не загружен.\n"
-                       "Доступные драйверы: %2.\n\n")
+                       "Ты совершил ошибку, заходя сюда")
                        .arg(driver, QSqlDatabase::drivers().join(", "));
 
     if (driver == QLatin1String("QMYSQL"))
