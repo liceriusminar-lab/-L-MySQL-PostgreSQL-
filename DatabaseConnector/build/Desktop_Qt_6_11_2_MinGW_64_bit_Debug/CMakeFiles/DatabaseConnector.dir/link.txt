@@ -1,0 +1,3 @@
+A:\qtcreater\Tools\CMake_64\bin\cmake.exe -E rm -f CMakeFiles\DatabaseConnector.dir/objects.a
+A:\qtcreater\Tools\mingw1310_64\bin\ar.exe qc CMakeFiles\DatabaseConnector.dir/objects.a @CMakeFiles\DatabaseConnector.dir\objects1.rsp
+A:\qtcreater\Tools\mingw1310_64\bin\g++.exe -g -mwindows -Wl,--whole-archive CMakeFiles\DatabaseConnector.dir/objects.a -Wl,--no-whole-archive -o DatabaseConnector.exe -Wl,--out-implib,libDatabaseConnector.dll.a -Wl,--major-image-version,0,--minor-image-version,0 @CMakeFiles\DatabaseConnector.dir\linkLibs.rsp
