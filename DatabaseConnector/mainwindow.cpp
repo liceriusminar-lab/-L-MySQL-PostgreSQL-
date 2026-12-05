@@ -18,18 +18,14 @@ QString driverHelp(const QString &driver)
     if (driver == QLatin1String("QMYSQL"))
     {
         text += QStringLiteral(
-            "Плагин qsqlmysql не входит в стандартную сборку Qt. "
-            "Его нужно собрать под вашу версию Qt и компилятор и положить "
-            "в папку sqldrivers рядом с программой. Кроме того, рядом с "
-            "программой (или в PATH) должна лежать клиентская библиотека "
-            "MySQL — libmysql.dll (или libmariadb.dll).");
+            "Чел ты лох "
+            );
     }
     else
     {
         text += QStringLiteral(
-            "Проверьте, что плагин qsqlpsql находится в папке sqldrivers, "
-            "а клиентская библиотека PostgreSQL (libpq.dll) доступна "
-            "программе (рядом с ней или в PATH).");
+            "Реально лох"
+           );
     }
     return text;
 }
