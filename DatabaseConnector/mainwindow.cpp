@@ -1,17 +1,39 @@
-#include <QComboBox>
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
-#include <QAction>
-#include <QActionGroup>
-#include <QApplication>
-#include <QSqlQuery>
-#include <QSqlError>
-#include <QSqlRecord>
-#include <QMessageBox>
-#include <QTableWidgetItem>
-#include <QHeaderView>
-#include <QLineEdit>
-#include <QDebug>
+
+namespace
+{
+const QString kConnectionName = QStringLiteral("DatabaseConnector");
+
+const QString kPostgreSql = QStringLiteral("PostgreSQL");
+const QString kMySql      = QStringLiteral("MySQL");
+
+QString driverHelp(const QString &driver)
+{
+    QString text = QStringLiteral(
+                       "Драйвер Qt «%1» не загружен.\n"
+                       "Доступные драйверы: %2.\n\n")
+                       .arg(driver, QSqlDatabase::drivers().join(", "));
+
+    if (driver == QLatin1String("QMYSQL"))
+    {
+        text += QStringLiteral(
+            "Плагин qsqlmysql не входит в стандартную сборку Qt. "
+            "Его нужно собрать под вашу версию Qt и компилятор и положить "
+            "в папку sqldrivers рядом с программой. Кроме того, рядом с "
+            "программой (или в PATH) должна лежать клиентская библиотека "
+            "MySQL — libmysql.dll (или libmariadb.dll).");
+    }
+    else
+    {
+        text += QStringLiteral(
+            "Проверьте, что плагин qsqlpsql находится в папке sqldrivers, "
+            "а клиентская библиотека PostgreSQL (libpq.dll) доступна "
+            "программе (рядом с ней или в PATH).");
+    }
+    return text;
+}
+}
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -21,17 +43,12 @@ MainWindow::MainWindow(QWidget *parent)
 
     setWindowTitle("Database Connector");
 
-    ui->dbType->clear();
-    ui->dbType->addItem("PostgreSQL");
-    ui->dbType->addItem("MySQL");
+    ui->dbType->addItem(kPostgreSql);
+    ui->dbType->addItem(kMySql);
 
     ui->hostEdit->setText("localhost");
-    ui->portEdit->setText("5432");
     ui->databaseEdit->setText("test_db");
-    ui->userEdit->setText("postgres");
-
-    ui->passwordEdit->setEchoMode(
-        QLineEdit::Password);
+    ui->passwordEdit->setEchoMode(QLineEdit::Password);
 
     ui->queryEdit->setPlainText(
         "SELECT id AS \"№\", "
@@ -39,45 +56,24 @@ MainWindow::MainWindow(QWidget *parent)
         "subject AS \"Дисциплины\" "
         "FROM teachers;");
 
-    ui->statusLabel->setText("Не подключено");
-
-    ui->disconnectButton->setEnabled(false);
-    ui->executeButton->setEnabled(false);
-
+    ui->resultTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    ui->resultTable->setAlternatingRowColors(true);
     ui->resultTable->horizontalHeader()
         ->setSectionResizeMode(QHeaderView::Stretch);
 
-    connect(ui->connectButton,
-            &QPushButton::clicked,
-            this,
-            &MainWindow::connectDatabase);
+    connect(ui->connectButton, &QPushButton::clicked,
+            this, &MainWindow::connectDatabase);
+    connect(ui->disconnectButton, &QPushButton::clicked,
+            this, &MainWindow::disconnectDatabase);
+    connect(ui->executeButton, &QPushButton::clicked,
+            this, &MainWindow::executeQuery);
 
-    connect(ui->disconnectButton,
-            &QPushButton::clicked,
-            this,
-            &MainWindow::disconnectDatabase);
+    connect(ui->dbType, &QComboBox::currentTextChanged,
+            this, &MainWindow::changeDatabaseType);
 
-    connect(ui->executeButton,
-            &QPushButton::clicked,
-            this,
-            &MainWindow::executeQuery);
+    connect(ui->actionExit, &QAction::triggered, this, &QWidget::close);
 
-    connect(ui->dbType,
-            &QComboBox::currentTextChanged,
-            this,
-            &MainWindow::changeDatabaseType);
-
-    qDebug() << QSqlDatabase::drivers();
-
-
-    // Меню "Файл"
-    connect(ui->actionExit,
-            &QAction::triggered,
-            this,
-            &QWidget::close);
-
-    // Переключение баз данных
-    QActionGroup *dbGroup = new QActionGroup(this);
+    auto *dbGroup = new QActionGroup(this);
     dbGroup->setExclusive(true);
 
     ui->actionPostgreSQL->setCheckable(true);
@@ -86,44 +82,12 @@ MainWindow::MainWindow(QWidget *parent)
     dbGroup->addAction(ui->actionPostgreSQL);
     dbGroup->addAction(ui->actionMySQL);
 
-    ui->actionPostgreSQL->setChecked(true);
+    connect(ui->actionPostgreSQL, &QAction::triggered, this,
+            [this] { selectDatabaseType(kPostgreSql); });
+    connect(ui->actionMySQL, &QAction::triggered, this,
+            [this] { selectDatabaseType(kMySql); });
 
-    connect(ui->actionPostgreSQL,
-            &QAction::triggered,
-            this, [this]()
-            {
-                if (db.isOpen())
-                    disconnectDatabase();
-
-                ui->dbType->setCurrentText("PostgreSQL");
-            });
-
-    connect(ui->actionMySQL,
-            &QAction::triggered,
-            this, [this]()
-            {
-                if (db.isOpen())
-                    disconnectDatabase();
-
-                ui->dbType->setCurrentText("MySQL");
-            });
-
-    // Синхронизация меню и ComboBox
-    connect(ui->dbType,
-            &QComboBox::currentTextChanged,
-            this, [this](const QString &type)
-            {
-                ui->actionPostgreSQL->setChecked(
-                    type == "PostgreSQL");
-
-                ui->actionMySQL->setChecked(
-                    type == "MySQL");
-            });
-
-    // О программе
-    connect(ui->actionAbout,
-            &QAction::triggered,
-            this, [this]()
+    connect(ui->actionAbout, &QAction::triggered, this, [this]
             {
                 QMessageBox::about(
                     this,
@@ -138,18 +102,10 @@ MainWindow::MainWindow(QWidget *parent)
                     "Фреймворк: Qt " QT_VERSION_STR);
             });
 
-    // Информация о Qt
-    connect(ui->actionAboutQt,
-            &QAction::triggered,
-            this, [this]()
-            {
-                QMessageBox::aboutQt(this);
-            });
+    connect(ui->actionAboutQt, &QAction::triggered, this,
+            [this] { QMessageBox::aboutQt(this); });
 
-    // Информация о лицензии
-    connect(ui->actionLicense,
-            &QAction::triggered,
-            this, [this]()
+    connect(ui->actionLicense, &QAction::triggered, this, [this]
             {
                 QMessageBox::information(
                     this,
@@ -162,196 +118,233 @@ MainWindow::MainWindow(QWidget *parent)
                     "https://www.qt.io/licensing/");
             });
 
+    changeDatabaseType();
+    setConnectedState(false);
 }
 
 MainWindow::~MainWindow()
 {
-    db.close();
+    closeConnection();
     delete ui;
 }
 
-// Изменение типа базы данных
-void MainWindow::changeDatabaseType()
+bool MainWindow::isPostgreSql() const
 {
-    if (ui->dbType->currentText() == "PostgreSQL")
-    {
-        ui->portEdit->setText("5432");
-        ui->userEdit->setText("postgres");
-    }
-    else
-    {
-        ui->portEdit->setText("3306");
-        ui->userEdit->setText("root");
-    }
+    return ui->dbType->currentText() == kPostgreSql;
 }
 
-// Подключение к базе данных
-
-void MainWindow::connectDatabase()
+bool MainWindow::isConnected() const
 {
-    bool isPostgreSQL =
-        ui->dbType->currentText() == "PostgreSQL";
+    if (!QSqlDatabase::contains(kConnectionName))
+        return false;
 
-    QString driver = isPostgreSQL
-                         ? "QPSQL" : "QODBC";
+    return QSqlDatabase::database(kConnectionName, false).isOpen();
+}
 
-    bool ok;
-    int port = ui->portEdit->text().toInt(&ok);
-
-    if (!ok || port < 1 || port > 65535)
-    {
-        QMessageBox::warning(
-            this, "Ошибка", "Некорректный порт");
+void MainWindow::closeConnection()
+{
+    if (!QSqlDatabase::contains(kConnectionName))
         return;
-    }
 
-    db.close();
-    db = QSqlDatabase();
-
-    if (QSqlDatabase::contains("connection"))
-        QSqlDatabase::removeDatabase("connection");
-
-    db = QSqlDatabase::addDatabase(
-        driver, "connection");
-
-    if (isPostgreSQL)
     {
-        db.setHostName(ui->hostEdit->text());
-        db.setPort(port);
-        db.setDatabaseName(ui->databaseEdit->text());
-        db.setUserName(ui->userEdit->text());
-        db.setPassword(ui->passwordEdit->text());
+        QSqlDatabase db = QSqlDatabase::database(kConnectionName, false);
+        if (db.isOpen())
+            db.close();
     }
-    else
-    {
-        // Экранирование значений для ODBC
-        auto escape = [](QString value)
-        {
-            value.replace("}", "}}");
-            return "{" + value + "}";
-        };
+    QSqlDatabase::removeDatabase(kConnectionName);
+}
 
-        QString connectionString =
-            "DRIVER={MySQL ODBC 26.10 Unicode Driver};"
-            "SERVER=" + escape(ui->hostEdit->text()) + ";"
-                                             "PORT=" + QString::number(port) + ";"
-                                      "DATABASE=" + escape(ui->databaseEdit->text()) + ";"
-                                                 "UID=" + escape(ui->userEdit->text()) + ";"
-                                             "PWD=" + escape(ui->passwordEdit->text()) + ";";
-
-        db.setDatabaseName(connectionString);
-    }
-
-    if (db.open())
+void MainWindow::setConnectedState(bool connected)
+{
+    if (connected)
     {
         ui->statusLabel->setText(
             "Подключено к " + ui->dbType->currentText());
-
-        ui->statusLabel->setStyleSheet(
-            "color: green;");
-
-        ui->connectButton->setEnabled(false);
-        ui->disconnectButton->setEnabled(true);
-        ui->executeButton->setEnabled(true);
-        ui->dbType->setEnabled(false);
-
-        QMessageBox::information(
-            this, "Успех",
-            "Подключение к БД выполнено!");
+        ui->statusLabel->setStyleSheet("color: green;");
     }
     else
     {
-        QMessageBox::critical(
-            this, "Ошибка подключения",
-            db.lastError().text());
+        ui->statusLabel->setText("Не подключено");
+        ui->statusLabel->setStyleSheet("color: red;");
     }
+
+    ui->connectButton->setEnabled(!connected);
+    ui->disconnectButton->setEnabled(connected);
+    ui->executeButton->setEnabled(connected);
+    ui->dbType->setEnabled(!connected);
 }
 
-// Отключение от базы данных
-void MainWindow::disconnectDatabase()
+void MainWindow::clearResults()
 {
-    db.close();
-
-    ui->statusLabel->setText("Не подключено");
-    ui->statusLabel->setStyleSheet("color: red;");
-
-    ui->connectButton->setEnabled(true);
-    ui->disconnectButton->setEnabled(false);
-    ui->executeButton->setEnabled(false);
-    ui->dbType->setEnabled(true);
-
-    ui->resultTable->clear();
     ui->resultTable->setRowCount(0);
     ui->resultTable->setColumnCount(0);
 }
 
-// Выполнение SQL-запроса
-void MainWindow::executeQuery()
+void MainWindow::selectDatabaseType(const QString &type)
 {
-    if (!db.isOpen())
+    if (ui->dbType->currentText() == type)
         return;
 
-    QString sql = ui->queryEdit->toPlainText();
+    if (isConnected())
+        disconnectDatabase();
 
-    if (sql.trimmed().isEmpty())
+    ui->dbType->setCurrentText(type);
+}
+
+void MainWindow::changeDatabaseType()
+{
+    const bool postgres = isPostgreSql();
+
+    ui->portEdit->setText(postgres ? "5432" : "3306");
+    ui->userEdit->setText(postgres ? "postgres" : "root");
+
+    (postgres ? ui->actionPostgreSQL : ui->actionMySQL)->setChecked(true);
+}
+
+void MainWindow::connectDatabase()
+{
+    const bool postgres = isPostgreSql();
+
+    const QString driver = postgres ? "QPSQL" : "QMYSQL";
+
+    if (!QSqlDatabase::isDriverAvailable(driver))
     {
-        QMessageBox::warning(
-            this, "Ошибка", "Введите SQL-запрос");
+        QMessageBox::critical(this, "Ошибка подключения",
+                              driverHelp(driver));
         return;
     }
 
+    bool ok = false;
+    const int port = ui->portEdit->text().trimmed().toInt(&ok);
+
+    if (!ok || port < 1 || port > 65535)
+    {
+        QMessageBox::warning(this, "Ошибка", "Некорректный порт");
+        return;
+    }
+
+    closeConnection();
+
+    bool opened = false;
+    bool driverLoaded = true;
+    QString errorText;
+
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(driver, kConnectionName);
+        driverLoaded = db.isValid();
+
+        if (driverLoaded)
+        {
+            db.setHostName(ui->hostEdit->text().trimmed());
+            db.setPort(port);
+            db.setDatabaseName(ui->databaseEdit->text().trimmed());
+            db.setUserName(ui->userEdit->text().trimmed());
+            db.setPassword(ui->passwordEdit->text());
+
+            db.setConnectOptions(postgres
+                                     ? "connect_timeout=5"
+                                     : "MYSQL_OPT_CONNECT_TIMEOUT=5");
+
+            opened = db.open();
+            if (!opened)
+                errorText = db.lastError().text();
+        }
+    }
+    QApplication::restoreOverrideCursor();
+
+    if (!opened)
+    {
+        QSqlDatabase::removeDatabase(kConnectionName);
+
+        QMessageBox::critical(
+            this, "Ошибка подключения",
+            driverLoaded ? errorText : driverHelp(driver));
+        return;
+    }
+
+    setConnectedState(true);
+    statusBar()->showMessage("Подключение выполнено", 5000);
+}
+
+void MainWindow::disconnectDatabase()
+{
+    closeConnection();
+    clearResults();
+    setConnectedState(false);
+    statusBar()->showMessage("Отключено от базы данных", 5000);
+}
+
+void MainWindow::executeQuery()
+{
+    if (!isConnected())
+        return;
+
+    const QString sql = ui->queryEdit->toPlainText().trimmed();
+
+    if (sql.isEmpty())
+    {
+        QMessageBox::warning(this, "Ошибка", "Введите SQL-запрос");
+        return;
+    }
+
+    QSqlDatabase db = QSqlDatabase::database(kConnectionName, false);
     QSqlQuery query(db);
+
+    QElapsedTimer timer;
+    timer.start();
 
     if (!query.exec(sql))
     {
-        QMessageBox::critical(
-            this, "Ошибка SQL",
-            query.lastError().text());
+        QMessageBox::critical(this, "Ошибка SQL", query.lastError().text());
         return;
     }
 
-    ui->resultTable->clear();
-    ui->resultTable->setRowCount(0);
-    ui->resultTable->setColumnCount(0);
+    clearResults();
 
     if (!query.isSelect())
     {
-        QMessageBox::information(
-            this, "Успех",
-            "Запрос успешно выполнен");
+        statusBar()->showMessage(
+            QString("Запрос выполнен. Затронуто строк: %1")
+                .arg(query.numRowsAffected()));
         return;
     }
 
-    QSqlRecord record = query.record();
+    const QSqlRecord record = query.record();
+    const int columns = record.count();
 
-    int columns = record.count();
+    QStringList headers;
+    for (int i = 0; i < columns; ++i)
+        headers << record.fieldName(i);
 
-    ui->resultTable->setColumnCount(columns);
+    QTableWidget *table = ui->resultTable;
 
-    for (int i = 0; i < columns; i++)
-    {
-        ui->resultTable->setHorizontalHeaderItem(
-            i, new QTableWidgetItem(
-                record.fieldName(i)));
-    }
+    table->setUpdatesEnabled(false);
+    table->setColumnCount(columns);
+    table->setHorizontalHeaderLabels(headers);
 
     int row = 0;
-
     while (query.next())
     {
-        ui->resultTable->insertRow(row);
+        table->insertRow(row);
 
-        for (int col = 0; col < columns; col++)
+        for (int col = 0; col < columns; ++col)
         {
-            ui->resultTable->setItem(
+            const QVariant value = query.value(col);
+
+            table->setItem(
                 row, col,
                 new QTableWidgetItem(
-                    query.value(col).toString()));
+                    value.isNull() ? QStringLiteral("NULL")
+                                   : value.toString()));
         }
-
-        row++;
+        ++row;
     }
 
-    ui->statusLabel->setText(
-        "Получено строк: " + QString::number(row));
+    table->setUpdatesEnabled(true);
+
+    statusBar()->showMessage(
+        QString("Получено строк: %1 (%2 мс)")
+            .arg(row)
+            .arg(timer.elapsed()));
 }
